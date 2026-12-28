@@ -7,8 +7,91 @@ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Istanbul',year
 const defaults={lang:'tr',balance:45000,example:true,cabin:'economy',awardType:'promo',search:'',affordable:false,compare:{cashPrice:12000,awardCash:2000,miles:20000,currency:'TRY',example:true},earn:{operator:'TK',bookingClass:'K',tier:'elite',routeType:'international',distance:6855,ticketType:'paid',example:true},status:{tier:'classic',residence:'Turkey',target:'classicPlus',asOf:today(),forecast:addDays(today(),90),start:'',firstEnd:'',end:''},goal:{region:'avrupa-2',cabin:'business',type:'promo',passengers:2,directions:2},records:[],segments:[]};
 let s=structuredClone(defaults),page='explore',data={},earned=null,earnedFingerprint='',earnDirty=false,timer;
 const STORE='mil-pusulasi-v1';
-try{const stored=JSON.parse(localStorage.getItem(STORE)||'null');if(stored){s={...defaults,...stored,compare:{...defaults.compare,...stored.compare},earn:{...defaults.earn,...stored.earn},status:{...defaults.status,...stored.status},goal:{...defaults.goal,...stored.goal}};number(s.balance,{integer:true});if(!['tr','en'].includes(s.lang)||!['economy','business'].includes(s.cabin)||!['promo','standard'].includes(s.awardType))throw Error('storage');s.records=(Array.isArray(stored.records)?stored.records:[]).filter(r=>{try{parseDate(r.date);number(r.statusMiles,{integer:true});number(r.flights,{integer:true,max:1000});return typeof r.label==='string'&&typeof r.id==='string'&&['credited','planned'].includes(r.state);}catch{return false;}});}}catch{s=structuredClone(defaults);}
-s.segments=restoreSegments(s.segments);
+const oneOf = (...options) => value => options.includes(value);
+const isDate = value => {
+  try {
+    parseDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const savedNumber = (value, fallback, limits) => {
+  try {
+    return number(value, limits);
+  } catch {
+    return fallback;
+  }
+};
+const savedValue = (value, fallback, isValid) => isValid(value) ? value : fallback;
+const isBoolean = value => typeof value === 'boolean';
+const isCabin = oneOf('economy', 'business');
+const isAwardType = oneOf('promo', 'standard');
+const tiers = ['classic', 'classicPlus', 'elite', 'elitePlus'];
+
+function restoreRecords(records) {
+  if (!Array.isArray(records)) return [];
+  return records.filter(record => {
+    if (!record || typeof record.id !== 'string' || typeof record.label !== 'string'
+        || !['credited', 'planned'].includes(record.state) || !isDate(record.date)) return false;
+    return savedNumber(record.statusMiles, null, {integer: true}) !== null
+      && savedNumber(record.flights, null, {integer: true, max: 1000}) !== null;
+  });
+}
+
+function restorePreferences(stored) {
+  if (!stored || typeof stored !== 'object') return;
+  s.records = restoreRecords(stored.records);
+  s.segments = restoreSegments(stored.segments);
+  s.lang = savedValue(stored.lang, defaults.lang, oneOf('tr', 'en'));
+  s.balance = savedNumber(stored.balance, defaults.balance, {integer: true});
+  s.example = savedValue(stored.example, defaults.example, isBoolean);
+  s.cabin = savedValue(stored.cabin, defaults.cabin, isCabin);
+  s.awardType = savedValue(stored.awardType, defaults.awardType, isAwardType);
+  s.search = savedValue(stored.search, defaults.search, value => typeof value === 'string');
+  s.affordable = savedValue(stored.affordable, defaults.affordable, isBoolean);
+
+  const compare = stored.compare ?? {};
+  s.compare = {
+    cashPrice: savedNumber(compare.cashPrice, defaults.compare.cashPrice, {min: 0.01}),
+    awardCash: savedNumber(compare.awardCash, defaults.compare.awardCash),
+    miles: savedNumber(compare.miles, defaults.compare.miles, {min: 1, integer: true}),
+    currency: savedValue(compare.currency, defaults.compare.currency, oneOf('TRY', 'EUR', 'USD', 'GBP')),
+    example: savedValue(compare.example, defaults.compare.example, isBoolean),
+  };
+
+  const status = stored.status ?? {};
+  const asOf = savedValue(status.asOf, defaults.status.asOf, value => isDate(value) && value <= today());
+  const forecast = savedValue(status.forecast, addDays(asOf, 90), value => isDate(value) && value >= asOf);
+  s.status = {
+    tier: savedValue(status.tier, defaults.status.tier, oneOf(...tiers)),
+    residence: savedValue(status.residence, defaults.status.residence, oneOf('Turkey', 'abroad')),
+    target: savedValue(status.target, defaults.status.target, oneOf(...tiers)),
+    asOf,
+    forecast,
+    start: savedValue(status.start, '', isDate),
+    firstEnd: savedValue(status.firstEnd, '', isDate),
+    end: savedValue(status.end, '', isDate),
+  };
+
+  const goal = stored.goal ?? {};
+  s.goal = {
+    region: savedValue(goal.region, defaults.goal.region, value => typeof value === 'string'),
+    cabin: savedValue(goal.cabin, defaults.goal.cabin, isCabin),
+    type: savedValue(goal.type, defaults.goal.type, isAwardType),
+    passengers: savedNumber(goal.passengers, defaults.goal.passengers, {min: 1, max: 9, integer: true}),
+    directions: savedNumber(goal.directions, defaults.goal.directions, {min: 1, max: 2, integer: true}),
+  };
+  s.earn = {...defaults.earn, ...stored.earn};
+}
+
+let stored;
+try {
+  stored = JSON.parse(localStorage.getItem(STORE));
+} catch {
+  // Unavailable storage or unreadable JSON leaves the in-memory defaults in place.
+}
+restorePreferences(stored);
 let earnMode='single', itinerary=null;
 const T=(tr,en)=>s.lang==='en'?en:tr;
 const words={mil:['mil','miles'],status:['Statü Mili','Status Miles'],cabin:['Kabin','Cabin'],type:['Ödül bilet türü','Award type'],promo:['Promosyon ödül','Promotional award'],standard:['Ödül bilet','Award ticket'],balance:['Kullanılabilir mil bakiyem','My available miles'],compare:['Karşılaştır','Compare'],target:['Yolculuk hedefi yap','Set trip goal'],credited:['Hesabıma işlenmiş','Credited'],planned:['Planlanan','Planned'],date:['Tarih','Date'],record:['Kayıt','Record'],delete:['Sil','Delete'],sources:['Veri kaynakları','Data sources'],calculate:['Hesapla','Calculate'],close:['Kapat','Close']};
@@ -17,7 +100,7 @@ const loc=()=>s.lang==='tr'?'tr-TR':'en-GB';
 const F=(n,d=0)=>new Intl.NumberFormat(loc(),{minimumFractionDigits:d,maximumFractionDigits:d}).format(n);
 const M=(n)=>new Intl.NumberFormat(loc(),{style:'currency',currency:s.compare.currency}).format(n);
 const D=v=>new Intl.DateTimeFormat(loc(),{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(parseDate(v));
-const tiers=['classic','classicPlus','elite','elitePlus'],names={classic:'Classic',classicPlus:'Classic Plus',elite:'Elite',elitePlus:'Elite Plus'};
+const names={classic:'Classic',classicPlus:'Classic Plus',elite:'Elite',elitePlus:'Elite Plus'};
 const enRegions=['Türkiye','Europe 1','Europe 2','Central Asia','Middle East','North Africa','Central Africa','Southern Africa','Far East','North America','South America','Oceania'];
 const regionName=r=>s.lang==='en'?enRegions[data.awards.regions.indexOf(r)]:r.label;
 const paths={explore:'<circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5Z"/>',compare:'<path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/>',earn:'<path d="m3 16 7-2 6-10c1-2 4-1 3 1l-4 9 6 3v2l-8-1-5 4-1-1 2-4-6 1Z"/>',status:'<path d="m12 3 3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1Z"/>',goal:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',check:'<path d="m5 12 4 4 10-10"/>'};
@@ -187,7 +270,11 @@ $('#sources-button').addEventListener('click',()=>{
 });
 $('#close-sources').addEventListener('click',()=>$('#sources-dialog').close());
 $('#view').innerHTML=`<p class="loading">${T('Resmi kural tabloları yükleniyor…','Loading official rule tables…')}</p>`;
-try{const entries=await Promise.all(['awards','earning','status','partners','reviews'].map(async k=>{const r=await fetch(`./data/${k}.json`);if(!r.ok)throw Error('data');return [k,await r.json()];}));data=Object.fromEntries(entries);s.earn.bookingClass=String(s.earn.bookingClass).trim().toUpperCase();try{calculateEarn(earningTable(s.earn.operator),s.earn);}catch{s.earn=structuredClone(defaults.earn);}render();registerTools();}catch(e){console.error(e);$('#view').innerHTML=`<p class="error" role="alert">${T('Veriler yüklenemedi. Bağlantınızı kontrol edip sayfayı yeniden açın.','Data could not load. Check your connection and reload the page.')}</p>`;}
+try{const entries=await Promise.all(['awards','earning','status','partners','reviews'].map(async k=>{const r=await fetch(`./data/${k}.json`);if(!r.ok)throw Error('data');return [k,await r.json()];}));data=Object.fromEntries(entries);
+if (!data.awards.regions.some(region => region.id === s.goal.region)) {
+  s.goal.region = defaults.goal.region;
+}
+s.earn.bookingClass=String(s.earn.bookingClass).trim().toUpperCase();try{calculateEarn(earningTable(s.earn.operator),s.earn);}catch{s.earn=structuredClone(defaults.earn);}render();registerTools();}catch(e){console.error(e);$('#view').innerHTML=`<p class="error" role="alert">${T('Veriler yüklenemedi. Bağlantınızı kontrol edip sayfayı yeniden açın.','Data could not load. Check your connection and reload the page.')}</p>`;}
 function registerTools(){if(!document.modelContext?.registerTool)return;const lifecycle=new AbortController();window.addEventListener('pagehide',()=>lifecycle.abort(),{once:true});const register=tool=>{try{Promise.resolve(document.modelContext.registerTool(tool,{signal:lifecycle.signal})).catch(()=>{});}catch{}};
  register({name:'calculate_miles_cash_comparison',title:'Compare miles and cash',description:'Configure the visible comparison using total cash price, award cash fees and miles. Does not book or access an account.',inputSchema:{type:'object',properties:{cashPrice:{type:'number',exclusiveMinimum:0},awardCash:{type:'number',minimum:0},miles:{type:'integer',minimum:1},currency:{type:'string',enum:['TRY','EUR','USD','GBP']}},required:['cashPrice','awardCash','miles','currency'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:false},execute(input){if(!input||!['TRY','EUR','USD','GBP'].includes(input.currency))throw Error('invalid_currency');const result=compareMiles(input);s.compare={...input,example:false};save();nav('compare');return result;}});
  register({name:'calculate_flight_miles',title:'Estimate flight miles',description:'Configure the visible THY, Lufthansa or United earning calculator from booking class and IATA TPM. Does not add a flight record or access an account.',inputSchema:{type:'object',properties:{operator:{type:'string',enum:['TK','LH','UA']},bookingClass:{type:'string'},tier:{type:'string',enum:tiers},routeType:{type:'string',enum:['domestic','international']},distance:{type:'number',minimum:1,maximum:20000},ticketType:{type:'string',enum:['paid','award','cashMiles','charter']}},required:['bookingClass','tier','routeType','ticketType'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:false},execute(input){const result=calculateEarn(earningTable(input.operator||'TK'),input);s.earn={...defaults.earn,...input,operator:input.operator||'TK',bookingClass:String(input.bookingClass).trim().toUpperCase(),distance:input.distance||s.earn.distance,example:false};earnMode='single';itinerary=null;save();nav('earn');return result;}});

@@ -71,6 +71,7 @@ Canlı ödül koltuğu, THY hesap bakiyesi ve otomatik mil işleme doğrulanmı�
 ## Kontrol ve test
 
 ```sh
+npm ci
 npm run check
 npm test
 ```
