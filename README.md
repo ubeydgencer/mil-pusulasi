@@ -76,6 +76,8 @@ npm run check
 npm test
 ```
 
+[GitHub Actions](https://github.com/ubeydgencer/mil-pusulasi/actions/workflows/ci.yml) bu komutları pull request açıldığında veya güncellendiğinde ve `main` dalına değişiklik geldiğinde Node.js 24 ile çalıştırır. `npm test`, geçerli statü kayıtlarının hatalı ayarlarla açılıp yeniden kaydedildiğinde korunduğunu doğrulayan entegrasyon testini içerir.
+
 15 anlamlı hesaplama senaryosu: resmi THY örneği, Lufthansa minimumları ve sıfır kazanım sınıfları, United oranları, partner statü bonusunun eklenmemesi, uygun uçuş sayısının otomatik varsayılmaması, kişi/yön çarpımı, kayan ileri dönem, koruma dönemleri, ikamet farkı ve artık yıl sınırı.
 
 `dist/lib/miles.js` bağımsız hesaplama motorudur. Tarayıcı arayüzü `dist/app.js` ve `dist/styles.css` içindedir. Destekleyen tarayıcılarda iki WebMCP aracı aynı görünen hesaplayıcılara veri girer; rezervasyon veya hesap işlemi yapmaz.
